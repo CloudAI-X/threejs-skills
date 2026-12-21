@@ -51,6 +51,11 @@ mkdir -p .claude/skills && cp -r threejs-skills/skills/* .claude/skills/
 | **threejs-performance**    | Measuring CPU and GPU time, draw calls, GPU memory, fill rate, compile stalls  |
 | **threejs-react-three-fiber** | React Three Fiber 9 and a verified set of drei helpers, on WebGL or WebGPU |
 | **threejs-asset-pipeline** | gltf-transform: Draco, meshopt, KTX2, WebP, and the matching loader setup      |
+| **threejs-webxr**          | VR and AR sessions, controllers, hands, grabbing, teleporting, hit testing      |
+| **threejs-labels**         | HTML labels, web pages on surfaces, text sprites, hiding labels behind objects |
+| **threejs-physics**        | Rapier rigid bodies, model colliders, fixed steps, a character controller       |
+| **threejs-audio**          | Music, positional 3D sound, the autoplay rule, audio-reactive visuals           |
+| **threejs-exporters**      | glTF, STL for 3D printing, USDZ, OBJ, PLY, EXR and screenshots                  |
 
 ## How It Works
 
@@ -63,6 +68,8 @@ Claude Code loads a skill when your request matches its description. When you as
 - make a slow scene faster → `threejs-performance`
 - build the scene with React → `threejs-react-three-fiber`
 - shrink a glTF before shipping it → `threejs-asset-pipeline`
+- put the scene in a headset or on a real table → `threejs-webxr`
+- let objects fall, collide or walk around → `threejs-physics`
 
 ## Skill File Structure
 
@@ -87,10 +94,11 @@ Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section us
 
 ## Verification
 
-The skills were checked against the published `three@0.188.0` package and the official Migration Guide, and against `@react-three/fiber@9.8.2`, `@react-three/drei@10.7.9`, `@gltf-transform/cli@4.5.1` and `gltfjsx@6.5.3` where they apply:
+The skills were checked against the published `three@0.188.0` package and the official Migration Guide, and against `@react-three/fiber@9.8.2`, `@react-three/drei@10.7.9`, `@gltf-transform/cli@4.5.1`, `gltfjsx@6.5.3` and `@dimforge/rapier3d-compat@0.21.0` where they apply:
 
 - every three.js, React Three Fiber, drei and gltf-transform import path, and every `THREE.*` class used in an example, exists in its package
 - every JavaScript block parses as an ES module, and every one written for the browser ran in headless Chrome against r188, on the renderer it targets, without an exception or a deprecation warning
+- the WebXR examples ran inside sessions of an emulated headset, and exported files were loaded back and checked
 - shader chunk names exist, and no removed or renamed API appears in example code
 - every gltf-transform command and flag exists in the CLI, and every React Three Fiber element maps to a three.js class
 - every skill was reviewed against the library source, with rendering, timing and shader claims measured where possible
