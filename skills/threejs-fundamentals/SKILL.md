@@ -5,7 +5,7 @@ description: "Three.js scene setup: scenes and fog, cameras, the renderer and to
 
 # Three.js Fundamentals
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 
@@ -22,6 +22,7 @@ scene.background = new THREE.Color(0x111318);
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(0, 1.5, 5);
+camera.lookAt(0, 0, 0);
 
 const cube = new THREE.Mesh(
   new THREE.BoxGeometry(1, 1, 1),
@@ -56,8 +57,8 @@ Without a bundler, the browser loads three.js as ES modules through an import ma
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
   }
 }
 </script>
@@ -69,10 +70,10 @@ For WebGPURenderer work, map all four keys — `three.tsl.js` imports `three/web
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js",
-    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.webgpu.js",
-    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.tsl.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.webgpu.js",
+    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.tsl.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
   }
 }
 </script>
@@ -146,7 +147,8 @@ for (let i = 0; i < 4; i++) {
   cameras.push(subCamera);
 }
 const arrayCamera = new THREE.ArrayCamera(cameras);
-arrayCamera.position.set(0, 1.5, 6); // WebGLRenderer culls every viewport with this camera's frustum (fov 50, aspect 1 by default); WebGPURenderer uses each sub-camera's frustum
+// both renderers draw an object in every viewport once any sub-camera sees it; under WebGPURenderer,
+// arrayCamera.perCameraFrustumCulled = true skips it in the viewports whose camera does not
 renderer.render(scene, arrayCamera);
 ```
 
@@ -433,6 +435,7 @@ scene.background = new THREE.Color(0x111318); // the WebGPU canvas is transparen
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
 camera.position.set(0, 1.5, 5);
+camera.lookAt(0, 0, 0);
 
 const cube = new THREE.Mesh(
   new THREE.BoxGeometry(1, 1, 1),
@@ -460,6 +463,7 @@ renderer.setAnimationLoop(animate);
 - Node materials and TSL target WebGPURenderer (either backend). WebGLRenderer renders them only through the `WebGLNodesHandler` addon (`three/addons/tsl/WebGLNodesHandler.js`, passed to `renderer.setNodesHandler()`), a migration aid without VSM shadows, MRT, transmission or the WebGPU post-processing stack. ShaderMaterial and `onBeforeCompile` are WebGLRenderer-only. Custom shading starts in threejs-shaders.
 - Built-in materials such as `MeshStandardMaterial` are converted to their node versions automatically; use the `*NodeMaterial` classes when you set node slots.
 - There is no `renderer.capabilities` object here: anisotropy comes from `renderer.getMaxAnisotropy()`.
+- `renderer.dithering = true` dithers the final image, which hides banding in dark gradients; `material.dithering` works only under WebGLRenderer.
 - GPU readback stays asynchronous: `await renderer.getArrayBufferAsync(attribute)`.
 
 ## Common Mistakes
