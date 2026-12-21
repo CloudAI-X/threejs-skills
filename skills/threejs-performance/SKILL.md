@@ -5,7 +5,7 @@ description: "Measuring and optimizing three.js speed: render statistics, memory
 
 # Three.js Performance
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 
@@ -25,6 +25,7 @@ scene.add(sun);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(0, 2, 8);
+camera.lookAt(0, 0, 0);
 
 const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshStandardMaterial({ color: 0x4488ff }));
 scene.add(mesh);
@@ -108,7 +109,7 @@ function animate() {
 renderer.setAnimationLoop(animate);
 ```
 
-For anything deeper than frame time, use the browser profiler — the Chrome DevTools Performance panel shows long main-thread tasks, scripting versus rendering time, and GPU work on its GPU track. The `stats-gl` package shows a live per-frame statistics overlay when you want the numbers always visible.
+For anything deeper than frame time, use the browser profiler — the Chrome DevTools Performance panel shows long main-thread tasks, scripting versus rendering time, and GPU work on its GPU track. Under WebGPURenderer, `GPUTimer` times the GPU from code (see WebGPU and TSL). The `stats-gl` package shows a live per-frame statistics overlay when you want the numbers always visible.
 
 ## Draw Calls
 
@@ -167,7 +168,7 @@ for (let i = 0; i < 500; i++) {
 scene.add(batchedMesh);
 ```
 
-Unlike InstancedMesh, it culls and sorts each instance on its own (`perObjectFrustumCulled` and `sortObjects`, both on by default). WebGLRenderer multi-draws these in one call where the browser supports `WEBGL_multi_draw`, one draw per instance otherwise; the WebGPU backend issues one draw per instance. `threejs-geometry` covers both APIs in depth.
+Unlike InstancedMesh, it culls and sorts each instance on its own (`perObjectFrustumCulled` and `sortObjects`, both on by default). WebGLRenderer multi-draws these in one call where the browser supports `WEBGL_multi_draw`, one draw per instance otherwise. The WebGPU backend merges consecutive instances of the same geometry into one instanced draw: 500 instances of one geometry take one draw, but distance sorting interleaves different geometries and splits them, so add the instances grouped by geometry and set `sortObjects = false`. `threejs-geometry` covers both APIs in depth.
 
 **Drop detail with distance.** `LOD` keeps every level as a child and, inside every `render()` (its `autoUpdate` is on by default), shows only the level for the current camera distance, so far objects submit fewer triangles — the call count stays the same:
 
@@ -184,7 +185,7 @@ scene.add(lod);
 
 ## GPU Memory
 
-`info.memory.textures` counts textures; the byte math is yours. An RGBA8 texture costs 4 bytes per pixel, and with the default mip chain WebGPURenderer's byte estimate multiplies by 1.333 — a 2048 by 2048 color map is about 22 MB of VRAM. Three levers:
+`info.memory.textures` counts textures; the byte math is yours. An RGBA8 texture costs 4 bytes per pixel, and the default mip chain adds a third — a 2048 by 2048 color map is about 22 MB of VRAM. Three levers:
 
 - **Compressed KTX2.** A Basis Universal KTX2 texture (ETC1S or UASTC) is transcoded to a block-compressed format the GPU supports (ASTC, BC7, BC1 or BC3, ETC2, ETC1 or PVRTC) and stays compressed in VRAM, instead of expanding to 4 bytes per pixel like a PNG or JPEG does; when none of them fits the file (ASTC takes UASTC files only, ETC1 has no alpha, PVRTC needs power-of-two sizes), KTX2Loader falls back to uncompressed RGBA. Load it with KTX2Loader:
 
@@ -361,7 +362,9 @@ function animate() {
 renderer.setAnimationLoop(animate);
 ```
 
-- The WebGPU counters have their own names: `info.render.drawCalls` per frame, `info.render.calls` (render passes: each `render()` and internal ones such as the output pass) and `info.calls` (render and compute calls) cumulative since the app started, `info.compute.frameCalls` per frame, and `info.memory.total` — a byte estimate over vertex, index and storage buffers, textures, uniform buffers and programs (`memory.texturesSize`, `memory.attributesSize` and the other `*Size` fields hold the parts). A compressed texture counts as 1 byte there, a fallback estimate, so KTX2 memory is under-reported.
+- The WebGPU counters have their own names: `info.render.drawCalls` per frame, `info.render.calls` (render passes: each `render()` and internal ones such as the output pass) and `info.calls` (render and compute calls) cumulative since the app started, `info.compute.frameCalls` per frame, and `info.memory.total` — a byte estimate over vertex, index and storage buffers, textures, uniform buffers and programs (`memory.texturesSize`, `memory.attributesSize` and the other `*Size` fields hold the parts). Compressed textures count at their compressed size, mip levels included, so the saving from KTX2 is visible there.
+- `THREE.GPUTimer` measures GPU milliseconds: `const gpuTimer = new THREE.GPUTimer(renderer);` once, then `gpuTimer.begin(); renderer.render(scene, camera); const timing = await gpuTimer.end();`. Read `timing.delta`; `timing` is null where the GPU offers no timer queries.
+- `lod.transition = true` crossfades LOD levels instead of popping. The third argument of `addLevel(object, distance, hysteresis)` becomes the width of the blend (0.2 = the last 20% before `distance`), both levels draw inside it, and every level's node material needs `material.maskNode = lodDither();` (from `three/tsl`) to share the pixels.
 - The second block's loop replaces the first block's `animate`; `renderer.compute()` submits directly because `await renderer.init()` has already run.
 
 ## Common Mistakes
@@ -373,6 +376,8 @@ renderer.setAnimationLoop(animate);
 - `webgpuRenderer.info.render.calls` → `webgpuRenderer.info.render.drawCalls`: under WebGPURenderer, render.calls counts render passes since the app started, while drawCalls counts this frame's draw calls; WebGLRenderer has no drawCalls, and its render.calls is the per-render() draw count.
 - `renderer.compile(scene, camera)` → `await renderer.compileAsync(scene, camera)`: compile() queues the builds and returns, so a render right after it still blocks on unfinished programs, while compileAsync() resolves only once KHR_parallel_shader_compile reports every program complete, where the browser exposes that extension.
 - `renderer.shadowMap.type = THREE.PCFSoftShadowMap` → `renderer.shadowMap.type = THREE.PCFShadowMap`: PCFSoftShadowMap is deprecated in r182 and falls back to PCF with a console warning.
+- `THREE.Object3D.DEFAULT_MATRIX_AUTO_UPDATE = false` → `scene.traverse((child) => { child.matrixAutoUpdate = false; child.updateMatrix(); })`: the global defaults were deprecated in r188; set matrixAutoUpdate on the objects that never move.
+- `const ms = await renderer.resolveTimestampsAsync()` → `gpuTimer.begin(); renderer.render(scene, camera); const timing = await gpuTimer.end();`: resolveTimestampsAsync() and the trackTimestamp option were deprecated in r188 and only log a warning; GPUTimer replaces them.
 - `mesh.material.dispose()` → `mesh.material.dispose(); for (const value of Object.values(mesh.material)) if (value?.isTexture) value.dispose();`: material.dispose() releases its shader programs, never the material's textures, so info.memory.textures only drops when each texture.dispose() runs.
 - `gltf.scene.dispose()` → `gltf.scene.traverse((child) => { child.geometry?.dispose(); for (const material of [child.material ?? []].flat()) { for (const value of Object.values(material)) if (value?.isTexture) value.dispose(); material.dispose(); } child.dispose(); })`: Object3D.dispose() frees renderer state for that one object only, never its children, geometry, materials or textures.
 - `const hits = raycaster.intersectObjects(scene.children, true)` → `raycaster.layers.set(1); const hits = raycaster.intersectObjects(pickables, false);`: the recursive call walks and tests every descendant on every event, while the layers check runs before each object's geometry test and an explicit list never visits the rest of the scene.
