@@ -5,7 +5,7 @@ description: "Choosing and configuring three.js materials - unlit, diffuse, spec
 
 # Three.js Materials
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 
@@ -117,17 +117,16 @@ const material = new THREE.MeshStandardMaterial({
   roughnessMap: ormMap,
   metalnessMap: ormMap,
   normalMap: null, // surface detail; scale with normalScale (a Vector2)
-  aoMap: ormMap, // ambient occlusion (red); intensity with aoMapIntensity
+  aoMap: ormMap, // ambient occlusion (red); aoMapIntensity fades it, from 0 to 1
   displacementMap: null, // vertex displacement; scale with displacementScale, offset with displacementBias
   emissive: 0x000000,
   emissiveIntensity: 1,
   emissiveMap: null, // sRGB
   envMap: null, // or rely on scene.environment (see below)
-  fog: true,
 });
 ```
 
-`lightMap` (with `lightMapIntensity`) bakes indirect light the same way aoMap bakes occlusion; an HDR or EXR lightMap is `LinearSRGBColorSpace`, which the loaders set.
+`lightMap` (with `lightMapIntensity`) bakes indirect light the same way aoMap bakes occlusion; an HDR or EXR lightMap is `LinearSRGBColorSpace`, which the loaders set. MeshStandardMaterial and MeshPhysicalMaterial account for light bouncing inside occluded areas, so an aoMap darkens bright and metallic surfaces less than its raw values suggest; if it looks weak, darken the map, because an `aoMapIntensity` above 1 produces artifacts.
 
 ### UV channels: aoMap and lightMap read the channel you pick
 
@@ -145,7 +144,7 @@ aoMap.channel = 1; // this material now samples uv1 instead of uv
 
 ## MeshPhysicalMaterial (Advanced PBR)
 
-Extends MeshStandardMaterial with layer and volume features. Texture variants exist for most of them: `clearcoatMap`, `clearcoatRoughnessMap`, `clearcoatNormalMap`, `transmissionMap`, `thicknessMap`, `iridescenceMap`, `iridescenceThicknessMap`, `sheenColorMap`, `sheenRoughnessMap`, `anisotropyMap`, `specularIntensityMap`, `specularColorMap`.
+Extends MeshStandardMaterial with layer and volume features. Texture variants exist for most of them: `clearcoatMap`, `clearcoatRoughnessMap`, `clearcoatNormalMap`, `transmissionMap`, `thicknessMap`, `iridescenceMap`, `iridescenceThicknessMap`, `diffuseRoughnessMap`, `sheenColorMap`, `sheenRoughnessMap`, `anisotropyMap`, `specularIntensityMap`, `specularColorMap`.
 
 ```javascript
 const material = new THREE.MeshPhysicalMaterial({
@@ -165,12 +164,14 @@ const material = new THREE.MeshPhysicalMaterial({
   // Iridescence (soap bubbles, oil slicks)
   iridescence: 1.0,
   iridescenceIOR: 1.3,
-  iridescenceThicknessRange: [100, 400], // nanometers
+  iridescenceThicknessMinimum: 100, // nanometers; used only with an iridescenceThicknessMap
+  iridescenceThicknessMaximum: 400, // the film thickness when there is no map
   // Anisotropy (brushed metal); direction with anisotropyRotation
   anisotropy: 1.0,
   // Dispersion (prismatic glass); retroreflectivity (road signs, safety gear)
   dispersion: 0.0,
   retroreflectivity: 0.0,
+  diffuseRoughness: 0.0, // 0 = Lambert; above 0 = the flatter falloff of clay, concrete and other unpolished materials
   // Specular overrides: specularIntensity, specularColor (plus their maps)
 });
 ```
@@ -318,7 +319,6 @@ const material = new THREE.RawShaderMaterial({
 ```javascript
 const material = new THREE.MeshBasicMaterial({ color: 0xff0000 });
 
-material.visible = true;
 material.transparent = false; // true for opacity below 1; toggling it after the first render needs needsUpdate
 material.opacity = 1.0;
 material.alphaTest = 0; // discard fragments with alpha below the value
@@ -326,11 +326,10 @@ material.side = THREE.FrontSide; // FrontSide, BackSide, DoubleSide
 material.depthTest = true;
 material.depthWrite = true;
 material.blending = THREE.NormalBlending; // or AdditiveBlending, CustomBlending
-material.polygonOffset = false; // with the two values below, fixes z-fighting
-material.polygonOffsetFactor = 0;
-material.polygonOffsetUnits = 0;
+material.polygonOffset = false; // true, with the two values below, fixes z-fighting
+material.polygonOffsetFactor = 0; material.polygonOffsetUnits = 0;
 material.toneMapped = true; // false keeps exact colors (UI overlays)
-material.dithering = false; // true reduces banding in gradients
+material.dithering = false; // true reduces banding in gradients (WebGLRenderer; under WebGPURenderer set renderer.dithering = true)
 material.vertexColors = false;
 ```
 
@@ -462,7 +461,7 @@ shell.positionNode = positionLocal.add(normalLocal.mul(sin(positionLocal.y.mul(6
 import * as THREE from "three/webgpu";
 import { instancedBufferAttribute } from "three/tsl";
 
-// The WebGPU backend draws Points at 1 px whatever the size; draw larger points as quads
+// WebGPURenderer draws Points at 1 px on both backends, whatever the size; draw larger points as quads
 const positions = new THREE.InstancedBufferAttribute(new Float32Array(1500), 3); // fill with x, y, z per point
 const points = new THREE.Sprite(
   new THREE.PointsNodeMaterial({ positionNode: instancedBufferAttribute(positions), size: 4, sizeAttenuation: false }) // 4 px squares
@@ -487,8 +486,9 @@ scene.add(points);
 - `new THREE.ShaderMaterial({ vertexShader, fragmentShader })` → `new THREE.MeshBasicNodeMaterial()`: under WebGPURenderer use node materials and TSL - ShaderMaterial and RawShaderMaterial have no node equivalent and log "is not compatible".
 - `import { texture } from "three/nodes";` → `import { texture } from "three/tsl";`: `three/nodes` does not exist - node materials come from `three/webgpu`, TSL functions from `three/tsl`.
 - `import * as THREE from "three"; const m = new THREE.MeshStandardNodeMaterial();` → `import * as THREE from "three/webgpu"; const m = new THREE.MeshStandardNodeMaterial();`: node materials are exported only by three/webgpu and target WebGPURenderer.
-- `new THREE.PointsMaterial({ size: 5 })` → `new THREE.Sprite(new THREE.PointsNodeMaterial({ positionNode: instancedBufferAttribute(positions) }))`: the WebGPU backend draws Points at 1 px whatever the size - set sprite.count to the number of points.
+- `new THREE.PointsMaterial({ size: 5 })` → `new THREE.Sprite(new THREE.PointsNodeMaterial({ positionNode: instancedBufferAttribute(positions) }))`: WebGPURenderer draws Points at 1 px whatever the size - set sprite.count to the number of points.
 - `material.positionNode = positionGeometry.add(offset);` → `material.positionNode = positionLocal.add(offset);`: positionLocal carries skinning, morph targets, batching and instancing; positionGeometry is the raw rest-pose attribute.
+- `new THREE.MeshPhysicalMaterial({ iridescence: 1, iridescenceThicknessRange: [100, 400] })` → `new THREE.MeshPhysicalMaterial({ iridescence: 1, iridescenceThicknessMinimum: 100, iridescenceThicknessMaximum: 400 })`: the two-element array was deprecated in r187 and warns.
 - `map.encoding = THREE.sRGBEncoding;` → `map.colorSpace = THREE.SRGBColorSpace;`: `encoding` and `sRGBEncoding` no longer exist, so the old line does nothing and the color map renders washed out.
 - `const m = new THREE.MeshStandardNodeMaterial(); m.colorNode = color(0xff0000);` → `const m = new THREE.MeshBasicNodeMaterial(); m.colorNode = color(0xff0000);`: MeshStandardNodeMaterial is lit and renders black without lights or an environment, so an unlit effect uses MeshBasicNodeMaterial.
 - `new THREE.ShaderMaterial({ extensions: { derivatives: true }, fragmentShader })` → `new THREE.ShaderMaterial({ fragmentShader })`: the WebGL1 extension flags do nothing, because GLSL ES 3.00 has `dFdx`, `gl_FragDepth` and `textureLod` built in.
