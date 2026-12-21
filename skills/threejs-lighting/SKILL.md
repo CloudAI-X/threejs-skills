@@ -5,7 +5,7 @@ description: "Light types and physical units, shadow maps, HDR environment light
 
 # Three.js Lighting
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 
@@ -21,10 +21,11 @@ const scene = new THREE.Scene();
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(4, 3, 8);
+camera.lookAt(0, 0, 0);
 
 // A single directional light: intensity is a plain multiplier, no distance falloff
 const dirLight = new THREE.DirectionalLight(0xffffff, 3);
-dirLight.position.set(5, 10, 5);
+dirLight.position.set(-5, 8, 3);
 scene.add(dirLight);
 
 const floor = new THREE.Mesh(
@@ -38,6 +39,7 @@ const mesh = new THREE.Mesh(
   new THREE.BoxGeometry(1, 1, 1),
   new THREE.MeshStandardMaterial({ color: 0x3a76c4 })
 );
+mesh.position.y = 0.5; // resting on the floor
 scene.add(mesh);
 
 // Shadows need three switches: renderer, light, and the meshes that cast and receive
@@ -57,14 +59,14 @@ renderer.setAnimationLoop(animate);
 
 | Light | Shadows | Intensity | Notes |
 |---|---|---|---|
-| AmbientLight | no | multiplier | Flat fill from every direction |
-| HemisphereLight | no | multiplier | Sky color from above, ground color from below |
+| AmbientLight | no | multiplier | Flat fill from every direction, also reflected by PBR materials |
+| HemisphereLight | no | multiplier | Sky color from above, ground color from below, also reflected by PBR materials |
 | DirectionalLight | yes | multiplier | Parallel rays (sun); shines at its target |
 | SunLight (addon) | yes, cascaded | multiplier | Shadow frustum fitted to the view automatically |
 | PointLight | yes, six faces | candela | Inverse-square falloff (decay 2) |
 | SpotLight | yes | candela | Cone; inverse-square falloff (decay 2) |
 | RectAreaLight | no | nits | Only MeshStandardMaterial and MeshPhysicalMaterial |
-| LightProbe | no | multiplier | Spherical-harmonics ambient, usually baked |
+| LightProbeGridWebGL / LightProbeGrid (addons) | no | multiplier | Baked ambient inside a box-shaped volume (WebGLRenderer / WebGPURenderer) |
 
 PointLight and SpotLight intensity is candela with inverse-square falloff (`decay` 2 by default): a 1-candela light 5 units away contributes 1/25, so useful values depend on distance and typically run to the hundreds (the official docs' examples use 80 to 1000). `light.power` sets the same thing in lumens. `light.distance` is a smooth cutoff range (0 means no limit). Directional, ambient and hemisphere intensities are plain multipliers with no unit. RectAreaLight intensity is nits (candela per square metre).
 
@@ -79,6 +81,8 @@ scene.add(ambient);
 const hemi = new THREE.HemisphereLight(0x87ceeb, 0x8b6f47, 0.6);
 scene.add(hemi);
 ```
+
+Both also add specular reflections to MeshStandardMaterial and MeshPhysicalMaterial, so either one is enough to light a metal, which a directional light alone leaves black outside its highlight. Next to a `scene.environment` they reflect on top of it: lower their `intensity` when they only serve as fill.
 
 ## DirectionalLight
 
@@ -95,7 +99,7 @@ scene.add(dirLight);
 
 ### SunLight: automatic cascaded shadows
 
-`SunLight` (`three/addons/lights/SunLight.js`) is a parallel light with two cascaded shadow maps, suited to large scenes. It has no target: it shines from its position towards the origin, straight down by default. With WebGLRenderer it works out of the box; under WebGPURenderer register it first (see WebGPU and TSL).
+`SunLight` (`three/addons/lights/SunLight.js`) is a parallel light with two cascaded shadow maps for large scenes. In a small, bounded scene (a room, a diorama, a model viewer) most content falls into the last, lowest-resolution cascade, so use a DirectionalLight there. It has no target: it shines from its position towards the origin, straight down by default. With WebGLRenderer it works out of the box; under WebGPURenderer register it first (see WebGPU and TSL).
 
 ```javascript
 import { SunLight } from "three/addons/lights/SunLight.js";
@@ -314,28 +318,19 @@ scene.background = cubeEnv;
 
 ## Light Probes
 
-```javascript
-import { LightProbeGenerator } from "three/addons/lights/LightProbeGenerator.js";
-
-// Bake ambient spherical harmonics from what a cube camera sees
-const cubeCamera = new THREE.CubeCamera(0.1, 100, new THREE.WebGLCubeRenderTarget(256));
-cubeCamera.update(renderer, scene);
-
-const lightProbe = await LightProbeGenerator.fromCubeRenderTarget(renderer, cubeCamera.renderTarget);
-scene.add(lightProbe);
-```
-
-`LightProbeGenerator.fromCubeTexture(cubeTexture)` derives one synchronously from an already-loaded cube texture. For position-dependent ambient, bake a 3D grid instead: `LightProbeGridWebGL` with WebGLRenderer, `LightProbeGrid` with WebGPURenderer (`three/addons/lighting/`). Under WebGPURenderer, build the cube render target with `CubeRenderTarget` from `three/webgpu`.
+A probe grid captures the lighting around it and adds it as position-dependent ambient light: `LightProbeGridWebGL` with WebGLRenderer, `LightProbeGrid` with WebGPURenderer (both in `three/addons/lighting/`, with the same arguments).
 
 ```javascript
 import { LightProbeGridWebGL } from "three/addons/lighting/LightProbeGridWebGL.js";
 
-// A 10 × 4 × 10 volume centered on its position, size + 1 probes per axis by default
+// A 10 × 4 × 10 volume centered on its position, one probe per world unit along each axis by default
 const probeGrid = new LightProbeGridWebGL(10, 4, 10);
 probeGrid.position.set(0, 2, 0);
 scene.add(probeGrid);
 probeGrid.bake(renderer, scene); // bake again when the static lighting changes
 ```
+
+A grid lights only surfaces inside its volume, so size it to the area. The last three constructor arguments set the probes per axis: `new LightProbeGridWebGL(10, 4, 10, 1, 1, 1)` bakes a single probe, the same ambient light everywhere in the volume. `bake(renderer, scene, { bounces: 1 })` adds a bounce of indirect light. Where grids overlap, the one with the highest `priority` lights the surface.
 
 ## Common Setups
 
@@ -391,10 +386,10 @@ renderer.setAnimationLoop(animate);
 
 ## Performance
 
-- Both renderers compile the set of lights into every lit material: adding or removing a light (an AmbientLight only under WebGPURenderer), or toggling `castShadow`, recompiles them. Remove lights you never use; switch a light on and off at runtime through its `intensity`. Under WebGPURenderer, `DynamicLighting` keeps materials compiled when ambient, hemisphere, directional, point or spot lights come and go, as long as they cast no shadow and no spot light has a `map`, and `ClusteredLighting` scales to many point lights (see WebGPU and TSL).
+- Both renderers compile the set of lights into every lit material: adding or removing a light (an AmbientLight only under WebGPURenderer), or toggling `castShadow`, recompiles them. Remove lights you never use; switch a light on and off at runtime through its `intensity`. Under WebGPURenderer, `DynamicLighting` keeps materials compiled when ambient, hemisphere, directional, point or spot lights come and go, as long as they cast no shadow and no spot light has a `map`, and `ClusteredLighting` scales to many point and spot lights (see WebGPU and TSL).
 - Every shadow-casting light adds depth passes (six per point light). Leave `castShadow` off where nothing needs the shadow.
 - Static scenes: render a light's shadow on demand with `light.shadow.autoUpdate = false; light.shadow.needsUpdate = true;` and set `light.shadow.needsUpdate = true` again after something moves (both renderers; WebGLRenderer also has the global `renderer.shadowMap.autoUpdate`).
-- Keep directional shadow frustums tight, or move to SunLight, which fits them to the view automatically.
+- Keep directional shadow frustums tight, or in a large scene move to SunLight, which fits them to the view automatically.
 - Lights are not filtered per mesh by layers: a light's layers are tested only against the camera's. To light selected meshes only, use `material.lightsNode` under WebGPURenderer.
 
 ## WebGPU and TSL
@@ -412,20 +407,20 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x101010); // the WebGPU canvas is transparent by default
-
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(4, 3, 8);
+camera.lookAt(0, 0, 0);
 
 renderer.shadowMap.enabled = true;
 const dirLight = new THREE.DirectionalLight(0xffffff, 3);
+dirLight.position.set(-5, 8, 3);
 dirLight.castShadow = true;
-scene.add(dirLight);
-
-function animate() {
-  renderer.render(scene, camera);
-}
-
-renderer.setAnimationLoop(animate);
+const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x3a76c4 }));
+box.position.y = 0.5; box.castShadow = true;
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x808080 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+scene.add(dirLight, box, floor);
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
 ```
 
 ```javascript
@@ -438,8 +433,8 @@ import { ClusteredLighting } from "three/addons/lighting/ClusteredLighting.js";
 // RectAreaLight: register the LTC textures once (replaces RectAreaLightUniformsLib)
 THREE.RectAreaLightNode.setLTC(RectAreaLightTexturesLib.init());
 // SunLight: register its node implementation once
-renderer.library.addLight(SunLightNode, SunLight);
-// Many point lights: clustered Forward+ shading (DynamicLighting instead avoids recompiles when unshadowed lights come and go)
+SunLight.registerNode(SunLightNode);
+// Many point and spot lights: clustered Forward+ shading (DynamicLighting instead avoids recompiles when unshadowed lights come and go)
 renderer.lighting = new ClusteredLighting();
 ```
 
@@ -463,7 +458,8 @@ Colored shadows: with `renderer.shadowMap.transmitted = true`, casters write col
 - `new THREE.PointLight(0xffffff, 1, 100);` → `new THREE.PointLight(0xffffff, 100, 20);`: point and spot intensity is candela with inverse-square falloff, so 1 contributes almost nothing at range; typical values run to the hundreds.
 - `renderer.useLegacyLights = true;` → `const bulb = new THREE.PointLight(0xffffff, 100, 20);`: legacy light units no longer exist and neither useLegacyLights nor physicallyCorrectLights does anything, so retune point and spot lights in candela instead.
 - `renderer.shadowMap.type = THREE.PCFSoftShadowMap;` → `renderer.shadowMap.type = THREE.PCFShadowMap;`: PCFSoftShadowMap was deprecated in r182; both renderers warn and fall back to PCFShadowMap, which is already soft.
-- `lightProbe.copy(LightProbeGenerator.fromCubeRenderTarget(renderer, rt));` → `lightProbe.copy(await LightProbeGenerator.fromCubeRenderTarget(renderer, rt));`: the call is async and returns a Promise, which copy() cannot read.
+- `scene.add(LightProbeGenerator.fromCubeTexture(cubeTexture));` → `const grid = new LightProbeGridWebGL(10, 4, 10, 1, 1, 1); scene.add(grid); grid.bake(renderer, scene);`: LightProbe and LightProbeGenerator were deprecated in r188; neither renderer evaluates a LightProbe, so adding one lights nothing.
+- `renderer.library.addLight(SunLightNode, SunLight);` → `SunLight.registerNode(SunLightNode);`: addLight() was deprecated in r187; every light class now registers its own node.
 - `new ContactShadows({ opacity: 0.5 });` → `new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ transparent: true, map: blobTexture }));`: three.js has no ContactShadows class (it is a drei component); fake the contact shadow with a radial-gradient plane.
 - `scene.environment = pmremGenerator.fromEquirectangular(texture).texture;` → `texture.mapping = THREE.EquirectangularReflectionMapping; scene.environment = texture;`: the renderer prefilters an equirect environment itself, so manual PMREM adds no quality; keep PMREMGenerator for fromScene.
 - `scene.background = hdr;` → `hdr.mapping = THREE.EquirectangularReflectionMapping; scene.background = hdr;`: HDRLoader returns a texture with UV mapping, so without the line the background draws as a flat screen-space image.
