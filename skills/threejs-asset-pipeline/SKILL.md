@@ -5,7 +5,7 @@ description: "Shrinking glTF assets for three.js with gltf-transform: inspect, v
 
 # Three.js Asset Pipeline
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 

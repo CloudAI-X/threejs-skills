@@ -5,7 +5,7 @@ description: "Keyframe, skeletal and morph-target animation, procedural motion a
 
 # Three.js Animation
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 
