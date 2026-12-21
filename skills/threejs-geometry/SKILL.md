@@ -5,7 +5,7 @@ description: "Creating and shaping three.js geometry: built-in shapes, 3D text, 
 
 # Three.js Geometry
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 
@@ -219,7 +219,7 @@ const points = new THREE.Points(geometry, material);
 scene.add(points);
 ```
 
-Under WebGPURenderer the WebGPU backend draws points at one pixel whatever the material size; see the WebGPU and TSL section for the instanced Sprite that restores sizes.
+WebGPURenderer draws points at one pixel on both of its backends, whatever the material size; see the WebGPU and TSL section for the instanced Sprite that restores sizes.
 
 ## Lines
 
@@ -311,7 +311,7 @@ geometry.setAttribute("offset", new THREE.InstancedBufferAttribute(offsets, 3));
 
 ## BatchedMesh
 
-Many different geometries sharing one material, each instance with its own transform. WebGLRenderer draws them with one multi-draw call where WEBGL_multi_draw is available; the WebGPU backend issues one draw per instance.
+Many different geometries sharing one material, each instance with its own transform. WebGLRenderer draws them with one multi-draw call where WEBGL_multi_draw is available. The WebGPU backend merges consecutive instances of the same geometry into one instanced draw, so with several geometries add the instances grouped by geometry and set `batchedMesh.sortObjects = false`; distance sorting interleaves them and splits the draws.
 
 ```javascript
 const material = new THREE.MeshNormalMaterial();
@@ -350,7 +350,6 @@ const welded = BufferGeometryUtils.mergeVertices(geo2);
 welded.computeTangents();
 
 // MikkTSpace tangents (the convention glTF normal maps use) come from the addon; this makes merged non-indexed in place
-await MikkTSpace.ready;
 BufferGeometryUtils.computeMikkTSpaceTangents(merged, MikkTSpace);
 ```
 
@@ -408,11 +407,11 @@ mesh.geometry.dispose(); // frees the GPU buffers at once, even while another me
 mesh.material.dispose(); // its textures need their own texture.dispose()
 ```
 
-To free a whole subtree, traverse it as in Common Mistakes. InstancedMesh.dispose() additionally frees its morph texture.
+To free a whole subtree, traverse it as in Common Mistakes. InstancedMesh.dispose() additionally frees its instance buffers and morph texture.
 
 ## WebGPU and TSL
 
-The geometry classes, InstancedMesh and BatchedMesh keep the API shown above under WebGPURenderer. What differs: the WebGPU backend draws Points at one pixel and issues one draw per BatchedMesh instance, LineLoop is skipped with an error, and per-instance shader data is a TSL node.
+The geometry classes, InstancedMesh and BatchedMesh keep the API shown above under WebGPURenderer. What differs: Points draw at one pixel, the WebGPU backend has no multi-draw for BatchedMesh, LineLoop is skipped with an error, and per-instance shader data is a TSL node.
 
 ```javascript
 import * as THREE from "three/webgpu";
@@ -434,7 +433,7 @@ function animate() {
 }
 ```
 
-The WebGPU backend draws points at one pixel whatever the material size. Larger points render as a single Sprite drawn once per position:
+WebGPURenderer draws points at one pixel whatever the material size. Larger points render as a single Sprite drawn once per position:
 
 ```javascript
 import * as THREE from "three/webgpu";
@@ -480,7 +479,7 @@ scene.add(mesh);
 - `import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js"` → `import { TextGeometry } from "three/addons/geometries/TextGeometry.js"`: the examples/jsm specifier does not resolve under the documented import maps, which map three/addons/ but not three/examples/.
 - `capsule.parameters.length` → `capsule.parameters.height`: the CapsuleGeometry parameter was renamed from `length` to `height` in r176, and a fifth parameter `heightSegments` was added.
 - `{ font: font, size: 1, height: 0.2 }` → `{ font: font, size: 1, depth: 0.2 }`: the TextGeometry extrusion option was renamed from `height` to `depth` in r163; an old height is ignored and the text extrudes the default 50 units.
-- `new THREE.Points(cloud, new THREE.PointsMaterial({ size: 10 }))` → `new THREE.Sprite(new THREE.PointsNodeMaterial({ positionNode: instancedBufferAttribute(attr) }))`: the WebGPU backend draws Points at one pixel whatever the size, so larger points need the instanced Sprite form.
+- `new THREE.Points(cloud, new THREE.PointsMaterial({ size: 10 }))` → `new THREE.Sprite(new THREE.PointsNodeMaterial({ positionNode: instancedBufferAttribute(attr) }))`: WebGPURenderer draws Points at one pixel whatever the size, so larger points need the instanced Sprite form.
 - `new THREE.ShaderMaterial({ vertexShader: offsetVertexShader })` → `material.positionNode = positionLocal.add(instancedBufferAttribute(offsetAttribute))`: WebGPURenderer has no node version of ShaderMaterial; it logs that the material is not compatible and falls back to a plain NodeMaterial, so per-instance data there is a TSL node.
 - `material.positionNode = positionGeometry.add(offset)` → `material.positionNode = positionLocal.add(offset)`: positionLocal already carries skinning, morph targets, batching and instancing; positionGeometry is the raw attribute.
 - `mesh.morphTargetInfluences[0] = 0.5` → `mesh.updateMorphTargets(); mesh.morphTargetInfluences[0] = 0.5;`: influences exist only for morph attributes the mesh saw at construction, so refresh them after adding targets to an existing mesh.
