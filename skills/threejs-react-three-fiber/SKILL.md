@@ -5,7 +5,7 @@ description: "Building three.js scenes from React with React Three Fiber and dre
 
 # Three.js React Three Fiber
 
-Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start
 
@@ -455,7 +455,7 @@ Fiber applies its color defaults to a factory's renderer too: ACESFilmicToneMapp
 
 Checked by rendering under WebGPURenderer on its WebGPU backend and with `forceWebGL: true` (fiber 9.8.2, drei 10.7.9). Working on both backends: the scene graph, hooks, events (the raycaster tests CPU geometry, so `positionNode` displacement is invisible to it), `useGLTF` (loaded materials convert to node materials), `useTexture`, `Preload`, `Center`, `Bounds`, `Instances`, `Detailed`, `OrbitControls`, `CameraControls`, `Html` without `occlude="blending"`, and `Environment` with `preset`, `map` or `.hdr` files; `useProgress`, `AdaptiveDpr` and `PerformanceMonitor` call no renderer API (read in their source).
 
-Not WebGPU-safe: `Text` draws one untextured quad instead of glyphs (troika injects its SDF shader through `onBeforeCompile`), `ContactShadows` (an `onBeforeCompile` depth material and blur `ShaderMaterial`s, which three reports as not compatible), `Html` with `occlude="blending"`, `Environment` with `ground` or with `.jpg`/`.webp` gainmap `files` (both draw through ShaderMaterials; read in the source), and `Environment` with children, which bakes through a cube camera that gives reflections on the WebGPU backend but leaves them black on the WebGL 2 fallback, with no error. TSL material slots (`colorNode`, `positionNode`) behave exactly as in `threejs-shaders` — write `Fn` code, not GLSL.
+Not WebGPU-safe: `Text` (troika injects its SDF shader through `onBeforeCompile`) throws inside the render loop on the WebGPU backend, which leaves the whole Canvas blank, and draws one untextured quad instead of glyphs on the WebGL 2 fallback; `Html` is the working alternative for labels. Also not safe: `ContactShadows` (an `onBeforeCompile` depth material and blur `ShaderMaterial`s, which three reports as not compatible), `Html` with `occlude="blending"`, `Environment` with `ground` or with `.jpg`/`.webp` gainmap `files` (both draw through ShaderMaterials; read in the source), and `Environment` with children, which bakes through a cube camera that gives reflections on the WebGPU backend but leaves them black on the WebGL 2 fallback, with no error from three.js. TSL material slots (`colorNode`, `positionNode`) behave exactly as in `threejs-shaders` — write `Fn` code, not GLSL.
 
 ## Common Mistakes
 
@@ -476,7 +476,7 @@ Not WebGPU-safe: `Text` draws one untextured quad instead of glyphs (troika inje
 - `ref.current.position.x += 1` → `ref.current.position.x += 1; invalidate();`: under frameloop="demand" a bare mutation never repaints, so call `invalidate` from `useThree((state) => state.invalidate)` after imperative changes, while React prop changes invalidate themselves.
 - `gl={new THREE.WebGPURenderer()}` → `gl={async (props) => { const renderer = new THREE.WebGPURenderer(props); await renderer.init(); return renderer; }}`: a renderer built without fiber's canvas draws into a canvas of its own that is never shown, and its render() throws until init() resolves, while the factory gets the Canvas's canvas and fiber renders only after it resolves.
 - `new OrbitControls(camera, renderer.domElement)` → `<OrbitControls makeDefault />`: the drei component wires per-frame updates, invalidation and disposal; the raw class stalls with damping on and never invalidates a demand loop.
-- `<Environment><Lightformer /></Environment>` → `<Environment files="env.hdr" />`: under WebGPURenderer the children form bakes through a cube camera whose reflections come out black on the WebGL 2 fallback backend with no error, while `.hdr` files and presets only assign a texture and work on both backends.
+- `<Environment><Lightformer /></Environment>` → `<Environment files="env.hdr" />`: under WebGPURenderer the children form bakes through a cube camera whose reflections come out black on the WebGL 2 fallback backend with no error from three.js, while `.hdr` files and presets only assign a texture and work on both backends.
 
 ## See Also
 
