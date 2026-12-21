@@ -236,4 +236,5 @@ scene.add(gltf.scene);
 
 - `threejs-loaders` - the runtime side: loading progress, caching, cloning skinned models and disposal of what the pipeline produces.
 - `threejs-react-three-fiber` - the React app around a gltfjsx component: Canvas, useGLTF, Suspense and drei helpers.
+- `threejs-exporters` - producing the glTF from a three.js scene in the browser.
 - `threejs-performance` - measuring what the pipeline bought: draw calls, GPU memory and renderer.info.

@@ -497,3 +497,4 @@ renderer.setAnimationLoop(animate);
 - `threejs-postprocessing` — EffectComposer passes and the WebGPU render pipeline.
 - `threejs-performance` — measuring frame cost and cutting draw calls, memory and fill rate.
 - `threejs-react-three-fiber` — the same scene graph written as React components.
+- `threejs-webxr`, `threejs-labels`, `threejs-physics`, `threejs-audio`, `threejs-exporters` — headsets, HTML labels, rigid bodies, sound, saving files.
