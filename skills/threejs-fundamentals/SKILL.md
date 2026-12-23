@@ -1,6 +1,6 @@
 ---
 name: threejs-fundamentals
-description: "Three.js scene setup: scenes and fog, cameras, the renderer and tone mapping, the animation loop, object hierarchies, transforms, core math and cleanup, on WebGL or with WebGPU and TSL. Use when creating a scene from scratch, configuring a camera or renderer, handling resize, or arranging objects."
+description: "Start here for any new 3D page, demo, game or visual in the browser, even a single index.html: the current three.js version and imports, scene, camera, renderer, tone mapping, animation loop, transforms and cleanup, on WebGL or with WebGPU and TSL. Use when creating or setting up any 3D scene."
 ---
 
 # Three.js Fundamentals
