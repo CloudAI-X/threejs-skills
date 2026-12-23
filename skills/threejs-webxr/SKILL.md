@@ -47,98 +47,22 @@ WebXR needs a secure context: `https://`, or `localhost` during development. On 
 
 ## Sessions
 
-`VRButton` starts immersive VR, `ARButton` immersive AR (with a DOM overlay and a close button), and `XRButton` tries AR first and falls back to VR. VRButton and XRButton keep the `local-floor` space, with y = 0 on the floor. ARButton switches to `local`: its origin is wherever the device was when the session started, so there y = 0 is at phone or eye height. All three take a session init object:
-
-```javascript
-import { VRButton } from "three/addons/webxr/VRButton.js";
-
-renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType("local-floor"); // the default: origin on the floor; set it before the session starts
-document.body.appendChild(VRButton.createButton(renderer, { optionalFeatures: ["hand-tracking"] }));
-
-renderer.xr.addEventListener("sessionstart", () => console.log(renderer.xr.getSession().enabledFeatures));
-renderer.xr.addEventListener("sessionend", () => console.log("back on the page"));
-```
-
-For your own button, request the session inside the click handler (browsers require a user gesture) and hand it to the renderer:
-
-```javascript
-const button = document.createElement("button");
-button.textContent = "Enter VR";
-document.body.appendChild(button);
-button.disabled = !(await navigator.xr?.isSessionSupported("immersive-vr"));
-
-button.addEventListener("click", async () => {
-  const session = await navigator.xr.requestSession("immersive-vr", {
-    requiredFeatures: ["local-floor"], // the reference space three.js asks for by default
-    optionalFeatures: ["hand-tracking"],
-  });
-  await renderer.xr.setSession(session);
-});
-```
+`VRButton` starts immersive VR, `ARButton` immersive AR (with a DOM overlay and a close button), and `XRButton` tries AR first and falls back to VR. VRButton and XRButton keep the `local-floor` space, with y = 0 on the floor. ARButton switches to `local`: its origin is wherever the device was when the session started, so there y = 0 is at phone or eye height. All three take a session init object as the last argument, such as `{ optionalFeatures: ["hand-tracking"] }`.
 
 ## Moving the Player: Use a Rig
 
-In a session the headset overwrites `camera.position` and `camera.quaternion` every frame. Put the camera and the controllers in a Group and move that:
+In a session the headset overwrites `camera.position` and `camera.quaternion` every frame. Put the camera and the controllers in a Group and move that. To put the player's head above a floor point, move the rig in x and z by the point minus `camera.getWorldPosition(new THREE.Vector3())` and set `rig.position.y` to the point's y; after `rig.rotateY()`, subtract from `rig.position` the shift this gives the head.
 
 ```javascript
 const rig = new THREE.Group();
 rig.add(camera, renderer.xr.getController(0), renderer.xr.getController(1));
 scene.add(rig);
 rig.position.set(0, 0, 3); // start three metres back, still on the floor
-
-const head = new THREE.Vector3();
-
-// Put the player's head above a floor point, wherever they stand in their room
-function teleport(point) {
-  camera.getWorldPosition(head);
-  rig.position.x += point.x - head.x;
-  rig.position.z += point.z - head.z;
-  rig.position.y = point.y;
-}
-
-// Turn in place: rotate the rig, then cancel the shift this gives the head
-function snapTurn(angle) {
-  const before = camera.getWorldPosition(new THREE.Vector3());
-  rig.rotateY(angle);
-  rig.position.add(before.sub(camera.getWorldPosition(head)));
-}
 ```
-
-Teleporting and snap turns are the comfortable defaults; smooth movement makes many people motion sick, so offer it as an option.
 
 ## Controllers
 
 `getController(i)` follows the pointing ray, `getControllerGrip(i)` the hand holding the device. The index is a connection order, not left or right: read `handedness` from the `connected` event.
-
-```javascript
-import { XRControllerModelFactory } from "three/addons/webxr/XRControllerModelFactory.js";
-
-const modelFactory = new XRControllerModelFactory(); // fetches the model of the real device from a CDN
-
-for (const index of [0, 1]) {
-  const controller = renderer.xr.getController(index);
-  scene.add(controller); // or rig.add(controller) when a rig moves the player
-
-  const ray = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -3)]),
-    new THREE.LineBasicMaterial({ color: 0xffffff }),
-  );
-  controller.addEventListener("connected", (event) => {
-    controller.userData.input = event.data; // the XRInputSource: handedness, targetRayMode, gamepad, hand
-    if (event.data.targetRayMode === "tracked-pointer") controller.add(ray);
-  });
-  controller.addEventListener("disconnected", () => controller.remove(ray));
-  controller.addEventListener("selectstart", () => console.log("trigger or pinch"));
-  controller.addEventListener("squeezestart", () => console.log("grip"));
-
-  const grip = renderer.xr.getControllerGrip(index);
-  grip.add(modelFactory.createControllerModel(grip));
-  scene.add(grip);
-}
-```
-
-`select` fires on the completed trigger press or pinch; `selectstart` and `selectend` bracket it, and `squeeze` works the same way.
 
 ### Pointing and grabbing
 
@@ -146,7 +70,7 @@ for (const index of [0, 1]) {
 const raycaster = new THREE.Raycaster();
 const grabbable = [mesh];
 const controller = renderer.xr.getController(0);
-scene.add(controller);
+scene.add(controller); // rig.add(controller) when a rig moves the player
 
 controller.addEventListener("selectstart", () => {
   raycaster.setFromXRController(controller); // ray origin and direction from the controller
@@ -166,102 +90,19 @@ controller.addEventListener("selectend", () => {
 
 There are no thumbstick events: read the gamepad each frame. On controllers with the standard XR mapping the stick is `axes[2]` (x) and `axes[3]` (y, forward is negative); `buttons[0]` is the trigger and `buttons[1]` the grip.
 
-```javascript
-const timer = new THREE.Timer();
-timer.connect(document);
-const rig = new THREE.Group();
-rig.add(camera);
-scene.add(rig);
-
-const forward = new THREE.Vector3();
-
-function animate() {
-  timer.update();
-  const delta = timer.getDelta();
-  for (const source of renderer.xr.getSession()?.inputSources ?? []) {
-    const stickY = source.gamepad?.axes[3] ?? 0;
-    if (source.handedness !== "left" || Math.abs(stickY) < 0.15) continue; // dead zone
-    camera.getWorldDirection(forward).setY(0).normalize(); // walk where the head looks, on the floor
-    rig.position.addScaledVector(forward, -stickY * 2 * delta); // 2 metres per second
-  }
-  renderer.render(scene, camera);
-}
-
-renderer.setAnimationLoop(animate);
-```
-
 ## Hands
 
 Request the `hand-tracking` feature. A pinch fires the same `select` events as a trigger, so controller code keeps working.
 
-```javascript
-import { XRHandModelFactory } from "three/addons/webxr/XRHandModelFactory.js";
-
-const handFactory = new XRHandModelFactory();
-for (const index of [0, 1]) {
-  const hand = renderer.xr.getHand(index);
-  hand.add(handFactory.createHandModel(hand, "mesh")); // "mesh" loads from a CDN; "spheres" and "boxes" draw the joints
-  hand.addEventListener("pinchstart", (event) => console.log(event.handedness, "pinch"));
-  scene.add(hand);
-}
-// hand.joints["index-finger-tip"] is a Group that follows that joint once the hand is tracked
-```
-
 ## AR: Place Objects on Real Surfaces
 
-Hit testing casts a ray from the viewer into the room and returns the real surface it meets. Take positions from it rather than from y = 0, which is not the floor with ARButton. The animation loop receives the XRFrame as its second argument:
-
-```javascript
-import { ARButton } from "three/addons/webxr/ARButton.js";
-
-renderer.xr.enabled = true;
-document.body.appendChild(ARButton.createButton(renderer, { requiredFeatures: ["hit-test"] }));
-
-const reticle = new THREE.Mesh(
-  new THREE.RingGeometry(0.08, 0.1, 32).rotateX(-Math.PI / 2),
-  new THREE.MeshBasicMaterial({ color: 0xffffff }),
-);
-reticle.matrixAutoUpdate = false; // its matrix comes straight from the hit pose
-reticle.visible = false;
-scene.add(reticle);
-
-let hitTestSource = null;
-renderer.xr.addEventListener("sessionstart", async () => {
-  const session = renderer.xr.getSession();
-  const viewerSpace = await session.requestReferenceSpace("viewer");
-  hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
-});
-renderer.xr.addEventListener("sessionend", () => {
-  hitTestSource = null;
-  reticle.visible = false;
-});
-
-const controller = renderer.xr.getController(0); // a screen tap on phones, a trigger or pinch on headsets
-controller.addEventListener("select", () => {
-  if (reticle.visible) mesh.position.setFromMatrixPosition(reticle.matrix);
-});
-scene.add(controller);
-
-function animate(time, frame) {
-  if (frame && hitTestSource) {
-    const [hit] = frame.getHitTestResults(hitTestSource);
-    reticle.visible = hit !== undefined;
-    if (hit) reticle.matrix.fromArray(hit.getPose(renderer.xr.getReferenceSpace()).transform.matrix);
-  }
-  renderer.render(scene, camera);
-}
-
-renderer.setAnimationLoop(animate);
-```
+Request the `hit-test` feature. Hit testing casts a ray from the viewer into the room and returns the real surface it meets. Take positions from it rather than from y = 0, which is not the floor with ARButton. The animation loop receives the XRFrame as its second argument.
 
 Passthrough shows wherever nothing is drawn. A plain `scene.background` color is cleared to transparent for you, but a texture or cube background still covers the room: set it to `null` on `sessionstart`. `XREstimatedLight` (`three/addons/webxr/XREstimatedLight.js`) matches the real light when the session has the `light-estimation` feature.
 
 ## Performance and Comfort
 
-- A session renders the scene once per eye at the headset's refresh rate, so draw calls count double. `threejs-performance` covers merging, instancing and LOD.
 - `renderer.xr.setFramebufferScaleFactor(0.8)` lowers the eye resolution; call it before the session starts. `renderer.xr.setFoveation(1)`, the default maximum, lowers it only at the edges and can change at any time.
-- `antialias: true` matters more here than on a monitor, because each pixel covers more of the view.
-- Never move the player's view without their input, and keep interfaces in the scene: page HTML is invisible in VR.
 
 ## Testing Without a Headset
 
@@ -311,22 +152,11 @@ To use the WebGPU backend where it is available, pass `{ optionalFeatures: ["web
 
 ## Common Mistakes
 
-- `requestAnimationFrame(animate)` → `renderer.setAnimationLoop(animate)`: a session delivers frames only through its own loop, which setAnimationLoop hooks into, so a window loop freezes in the headset.
-- `camera.position.set(0, 0, 5)` → `rig.position.set(0, 0, 5)`: the headset overwrites the camera pose every frame, so move a parent Group that holds the camera.
-- `scene.add(renderer.xr.getController(0))` → `rig.add(renderer.xr.getController(0))`: with a moving rig, controllers left in the scene stay behind at the old position.
 - `rig.position.y = 1.6` → `rig.position.y = 0`: the default local-floor space already includes the real head height, so an eye-height offset makes the player float.
-- `mesh.position.set(0, 0, -1); // on the floor, with ARButton` → `mesh.position.setFromMatrixPosition(reticle.matrix)`: ARButton uses the local space, whose origin is the device's starting position, so the object floats at eye height; place it on a hit-test result.
-- `raycaster.setFromCamera(pointer, camera)` → `raycaster.setFromXRController(controller)`: there is no mouse in a session; the ray comes from the controller or hand.
-- `const rightController = renderer.xr.getController(1)` → `controller.addEventListener("connected", (event) => { controller.userData.hand = event.data.handedness; })`: indices follow connection order, so either hand can be 0.
-- `renderer.vr.enabled = true` → `renderer.xr.enabled = true`: WebVR support is gone, and so is WEBVR.js; the button classes live in three/addons/webxr/.
 - `await renderer.xr.setSession(session); renderer.xr.setFramebufferScaleFactor(0.7)` → `renderer.xr.setFramebufferScaleFactor(0.7); await renderer.xr.setSession(session)`: the scale and the reference space type are read when the session starts; changing them later only logs a warning.
-- `new THREE.WebGPURenderer({ antialias: true })` → `new THREE.WebGPURenderer({ antialias: true, forceWebGL: true })`: on the WebGPU backend setSession() throws unless the session has the webgpu feature.
 - `xrLight.lightProbe.sh` → `xrLight.lightProbe.texture`: the estimated light is a 1 × 1 × 1 probe grid that packs its harmonics into a texture; the `sh` property was removed in r188.
 
 ## See Also
 
-- `threejs-interaction` - raycasting, and the mouse and touch controls for the page view
 - `threejs-performance` - keeping two eyes within the frame budget
-- `threejs-loaders` - the glTF models you place in a session
 - `threejs-audio` - positional sound that follows the player's head
-- `threejs-lighting` - lights and environments for the virtual objects

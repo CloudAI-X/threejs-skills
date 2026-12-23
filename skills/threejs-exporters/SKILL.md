@@ -72,26 +72,8 @@ All of them live in `three/addons/exporters/`. Only GLTFExporter writes the inst
 
 ## glTF Options
 
-```javascript
-import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
-
-const spin = new THREE.AnimationClip("spin", 2, [
-  new THREE.QuaternionKeyframeTrack(".quaternion", [0, 1, 2], [0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, -1]),
-]);
-mesh.userData.partNumber = "A-113"; // written to the node's extras, back in userData after loading
-
-const glb = await new GLTFExporter().parseAsync(mesh, {
-  binary: true, // false (the default) returns the glTF JSON as an object, with the buffers embedded
-  animations: [spin], // clips are exported only when you pass them
-  onlyVisible: true, // the default: invisible objects are left out
-  maxTextureSize: 2048, // scale larger textures down
-});
-console.log(glb.byteLength);
-```
-
 - glTF materials are PBR: MeshStandardMaterial, MeshPhysicalMaterial and MeshBasicMaterial export as they are. Other built-in materials are approximated with a warning, and a ShaderMaterial is not exported at all: the mesh comes back with a plain white default material.
 - A custom shader, `onBeforeCompile` or a node graph has no place in glTF. Bake the look into textures first.
-- Compress afterwards, not in the browser: `threejs-asset-pipeline` shows the gltf-transform commands for Draco, meshopt and KTX2.
 
 Compressed (KTX2) textures cannot be read back directly, so give the exporter the matching texture utilities; without them it throws:
 
@@ -134,85 +116,15 @@ const usdz = await new USDZExporter().parseAsync(mesh, {
   quickLookCompatible: true,
   maxTextureSize: 1024, // the default
 });
-
-// On iOS a link with rel="ar" that contains an image opens the AR viewer
-const link = document.createElement("a");
-link.rel = "ar";
-link.href = URL.createObjectURL(new Blob([usdz], { type: "model/vnd.usdz+zip" }));
-link.appendChild(document.createElement("img"));
-link.click();
 ```
 
 One unit is one metre in AR, so scale the model to its real size. Use MeshStandardMaterial; other materials give a warning and poor results.
 
-## OBJ and PLY
-
-```javascript
-import { OBJExporter } from "three/addons/exporters/OBJExporter.js";
-import { PLYExporter } from "three/addons/exporters/PLYExporter.js";
-
-mesh.updateMatrixWorld(true); // both write world-space vertices
-const obj = new OBJExporter().parse(mesh); // text
-const ply = new PLYExporter().parse(mesh, undefined, { binary: true, littleEndian: true });
-console.log(obj.length, ply.byteLength);
-```
-
 ## Images
 
-The drawing buffer is cleared after the browser presents a frame, so read the canvas in the same task as the render:
+The drawing buffer is cleared after the browser presents a frame, so read the canvas in the same task as the render, with no `await` between `renderer.render()` and `renderer.domElement.toBlob()`.
 
-```javascript
-function screenshot() {
-  renderer.render(scene, camera);
-  return new Promise((resolve) => renderer.domElement.toBlob(resolve, "image/png")); // no await before toBlob
-}
-
-const png = await screenshot();
-console.log(png.size);
-```
-
-For a larger or exact size, resize for one frame and restore it:
-
-```javascript
-async function screenshotAt(width, height) {
-  const size = renderer.getSize(new THREE.Vector2());
-  const pixelRatio = renderer.getPixelRatio();
-  const { aspect } = camera;
-
-  renderer.setPixelRatio(1);
-  renderer.setSize(width, height, false); // false: keep the CSS size of the canvas
-  camera.aspect = width / height;
-  camera.updateProjectionMatrix();
-  renderer.render(scene, camera);
-  const blob = new Promise((resolve) => renderer.domElement.toBlob(resolve, "image/png"));
-
-  renderer.setPixelRatio(pixelRatio);
-  renderer.setSize(size.x, size.y, false);
-  camera.aspect = aspect;
-  camera.updateProjectionMatrix();
-  renderer.render(scene, camera);
-  return blob;
-}
-
-const poster = await screenshotAt(1920, 1080);
-console.log(poster.size);
-```
-
-A render target exports as HDR data, for compositing or as an environment map:
-
-```javascript
-import { EXRExporter } from "three/addons/exporters/EXRExporter.js";
-
-const target = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType });
-renderer.setRenderTarget(target);
-renderer.render(scene, camera);
-renderer.setRenderTarget(null);
-
-const exr = await new EXRExporter().parse(renderer, target, { type: THREE.HalfFloatType }); // a Uint8Array, linear colors
-console.log(exr.byteLength);
-```
-
-`KTX2Exporter` takes the same `(renderer, target)` pair and writes an uncompressed KTX2 file.
+For a larger or exact size, resize for one frame and restore it.
 
 ## WebGPU and TSL
 
@@ -254,15 +166,8 @@ console.log(glb.byteLength, exr.byteLength);
 - `exporter.parse(scene, (glb) => save(glb))` → `const glb = await exporter.parseAsync(mesh, { binary: true })`: without `binary: true` the result is a JSON object, and the callback form hides errors unless you pass onError.
 - `new GLTFExporter().parseAsync(mesh, { binary: true })` → `new GLTFExporter().parseAsync(mesh, { binary: true, animations: gltf.animations })`: clips live outside the object, so they are lost unless passed in.
 - `new STLExporter().parse(mesh, { binary: true })` → `mesh.updateMatrixWorld(true); new STLExporter().parse(mesh, { binary: true })`: STL, OBJ and PLY write matrixWorld as it stands, which is stale for an object moved or created since the last render.
-- `mesh.visible = false; new STLExporter().parse(scene)` → `mesh.removeFromParent(); new STLExporter().parse(scene)`: STLExporter also writes invisible meshes, unlike GLTFExporter.
-- `await loadLogo(); renderer.domElement.toBlob(save)` → `await loadLogo(); renderer.render(scene, camera); renderer.domElement.toBlob(save)`: the drawing buffer is already cleared in a later task, so the image comes out empty; render again right before reading.
-- `new THREE.WebGLRenderer({ preserveDrawingBuffer: true })` → `renderer.render(scene, camera); renderer.domElement.toBlob(save)`: preserving the buffer can slow down every frame, and it is not needed when the read follows the render.
-- `new Blob([JSON.stringify(glb)])` → `new Blob([glb], { type: "model/gltf-binary" })`: a GLB is binary data; only the non-binary glTF object needs JSON.stringify.
-- `import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js"` → `import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js"`: the examples/jsm specifier does not resolve under the import map three.js documents.
 
 ## See Also
 
 - `threejs-asset-pipeline` - compressing the exported glTF
 - `threejs-loaders` - loading it again
-- `threejs-materials` - the PBR materials that survive the export
-- `threejs-textures` - render targets

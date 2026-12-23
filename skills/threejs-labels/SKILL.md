@@ -67,24 +67,7 @@ CSS labels are HTML on top of the canvas, so they never appear in screenshots of
 
 ## CSS2D Labels
 
-```javascript
-import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
-
-const element = document.createElement("button");
-element.textContent = "Details";
-element.style.pointerEvents = "auto"; // clickable, although the overlay itself ignores the pointer
-element.addEventListener("click", () => console.log("open the panel"));
-
-const label = new CSS2DObject(element);
-label.center.set(0, 1); // the element's anchor: (0.5, 0.5) is its middle, (0, 0) its top left, (0, 1) its bottom left
-label.position.set(1, 0.5, 0);
-mesh.add(label);
-
-label.visible = false; // hides the element; toggle this instead of the element's display style
-label.layers.set(1); // or group labels on a layer: only a camera with layer 1 enabled shows them
-```
-
-Each frame the renderer writes `transform`, `display` and `z-index` on the element, so style and animate a child element inside it when you need your own transforms.
+The overlay ignores the pointer, so set `element.style.pointerEvents = "auto"` on every label that must be clickable. Each frame the renderer writes `transform`, `display` and `z-index` on the element, so style and animate a child element inside it when you need your own transforms.
 
 ### Hide labels behind objects
 
@@ -117,94 +100,17 @@ updateOcclusion(); // call it from the frame loop, or only when the camera moves
 
 ### Removing labels
 
-The element leaves the page only when the CSS2DObject itself is removed. Removing its parent, or a whole model, leaves the HTML frozen on screen:
-
-```javascript
-function removeWithLabels(root) {
-  root.traverse((child) => {
-    if (child.isCSS2DObject || child.isCSS3DObject) child.element.remove();
-  });
-  root.removeFromParent();
-}
-
-removeWithLabels(mesh);
-```
+The element leaves the page only when the CSS2DObject itself is removed. Removing its parent, or a whole model, leaves the HTML frozen on screen.
 
 ## CSS3D: HTML on a Surface
 
-A CSS3DObject takes the full 3D transform. One CSS pixel is one world unit, so scale it down. To let meshes pass in front of the HTML, put the CSS layer under a transparent canvas and punch a hole in the canvas where the panel is:
-
-```javascript
-import { CSS3DRenderer, CSS3DObject } from "three/addons/renderers/CSS3DRenderer.js";
-
-const cssRenderer = new CSS3DRenderer();
-cssRenderer.setSize(window.innerWidth, window.innerHeight);
-cssRenderer.domElement.style.position = "absolute";
-cssRenderer.domElement.style.top = "0";
-document.body.prepend(cssRenderer.domElement); // below the canvas
-renderer.domElement.style.position = "absolute"; // keep the canvas on top; create it with alpha: true
-renderer.domElement.style.top = "0";
-
-const page = document.createElement("div");
-page.style.cssText = "width: 800px; height: 450px; background: white; font: 32px sans-serif";
-page.textContent = "Any HTML, a video or an iframe";
-
-const panel = new CSS3DObject(page);
-panel.scale.setScalar(3.2 / 800); // 800 CSS pixels become 3.2 units wide
-panel.position.set(0, 0, -1.5);
-scene.add(panel);
-
-// Same place and size: writes transparent pixels and depth, so the HTML shows through and meshes in front cover it
-const cutout = new THREE.Mesh(
-  new THREE.PlaneGeometry(3.2, 1.8),
-  new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, blending: THREE.NoBlending }),
-);
-cutout.position.copy(panel.position);
-scene.add(cutout);
-
-function animate() {
-  renderer.render(scene, camera);
-  cssRenderer.render(scene, camera);
-}
-
-renderer.setAnimationLoop(animate);
-```
+A CSS3DObject takes the full 3D transform. One CSS pixel is one world unit, so scale it down. To let meshes pass in front of the HTML, put the CSS layer under a transparent canvas and punch a hole in the canvas where the panel is: a PlaneGeometry mesh with the panel's position and size and `new THREE.MeshBasicMaterial({ color: 0x000000, opacity: 0, blending: THREE.NoBlending })`, which writes transparent pixels and depth.
 
 The canvas on top receives every pointer event. To use the HTML, set `renderer.domElement.style.pointerEvents = "none"` and attach OrbitControls to a parent element of both layers. `CSS3DSprite` is the variant that always faces the camera. CSS3DRenderer ignores materials and geometries, and it has no occlusion of its own.
 
 ## Sprite Labels
 
 Text drawn on a canvas and shown on a Sprite is part of the scene: it is depth-tested, post-processed and visible in VR.
-
-```javascript
-function makeTextSprite(text, height = 0.3) {
-  const fontSize = 64; // canvas pixels: raise it for close-ups
-  const font = `${fontSize}px sans-serif`;
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  context.font = font;
-  canvas.width = Math.ceil(context.measureText(text).width) + fontSize;
-  canvas.height = fontSize * 1.5;
-
-  context.font = font; // resizing the canvas reset its state
-  context.fillStyle = "#111827cc";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.fillStyle = "#ffffff";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(text, canvas.width / 2, canvas.height / 2);
-
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map }));
-  sprite.scale.set((height * canvas.width) / canvas.height, height, 1); // keep the text's proportions
-  return sprite;
-}
-
-const sprite = makeTextSprite("Sprite label");
-sprite.position.set(0, 1.4, 0);
-scene.add(sprite);
-```
 
 `sizeAttenuation: false` on the SpriteMaterial keeps one size at any distance; `depthTest: false` with a high `renderOrder` draws the label over everything. Free a removed label with `sprite.material.map.dispose()` and `sprite.material.dispose()`.
 
@@ -253,18 +159,9 @@ renderer.setAnimationLoop(() => {
 ## Common Mistakes
 
 - `scene.remove(mesh)` → `mesh.traverse((child) => child.element?.remove()); scene.remove(mesh);`: only the removed object itself is cleaned up, so a label on a removed parent stays frozen on the page.
-- `document.body.appendChild(labelRenderer.domElement)` → `labelRenderer.domElement.style.pointerEvents = "none"; document.body.appendChild(labelRenderer.domElement)`: the overlay covers the canvas and swallows the events OrbitControls needs; turn them back on per element with `pointerEvents = "auto"`.
-- `renderer.setSize(width, height)` → `renderer.setSize(width, height); labelRenderer.setSize(width, height)`: a label renderer left at the old size puts every label in the wrong place.
 - `element.style.display = "none"` → `label.visible = false`: the renderer rewrites `display` on every frame.
-- `element.style.transform = "scale(1.2)"` → `element.firstElementChild.style.transform = "scale(1.2)"`: the renderer owns the outer element's transform, so animate a child.
-- `new CSS3DObject(page)` → `const panel = new CSS3DObject(page); panel.scale.setScalar(3.2 / 800)`: one CSS pixel is one world unit, so an unscaled 800-pixel page is 800 units wide.
-- `renderer.domElement.toDataURL()` → `makeTextSprite("Name")`: HTML labels are not part of the canvas, so labels that must appear in an image, a recording or VR have to be sprites.
-- `import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js"` → `import { CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js"`: the examples/jsm specifier does not resolve under the import map three.js documents.
 
 ## See Also
 
-- `threejs-interaction` - picking the object a label belongs to, and camera controls
-- `threejs-textures` - canvas textures and color spaces in depth
-- `threejs-geometry` - extruded 3D text
 - `threejs-react-three-fiber` - the drei Html and Text components in React
 - `threejs-webxr` - VR and AR sessions, where only labels inside the scene are visible
