@@ -156,13 +156,15 @@ WebGPURenderer draws points at one pixel whatever the material size. Larger poin
 
 ```javascript
 import * as THREE from "three/webgpu";
-import { instancedBufferAttribute } from "three/tsl";
+import { instancedBufferAttribute, shapeCircle } from "three/tsl";
 
 const count = 1000;
 const positions = new Float32Array(count * 3).map(() => (Math.random() - 0.5) * 10);
 const material = new THREE.PointsNodeMaterial({
   positionNode: instancedBufferAttribute(new THREE.InstancedBufferAttribute(positions, 3)),
   size: 0.5, // depth-scaled like PointsMaterial; CSS pixels with sizeAttenuation: false; sizeNode for a node
+  opacityNode: shapeCircle(), // round; without it the points are squares
+  alphaToCoverage: true, // smooth edges; needs antialias: true, without it use alphaTest: 0.5 instead, or empty corners hide the points behind
 });
 const points = new THREE.Sprite(material);
 points.count = count; // how many instances the sprite draws

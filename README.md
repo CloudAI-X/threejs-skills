@@ -1,6 +1,6 @@
 # Three.js Skills for Claude Code
 
-Skill files that give Claude Code current, verified knowledge of three.js, so the code it writes runs on the release you actually install.
+Skill files that give Claude Code current, verified knowledge of three.js, so the code it writes runs on the release you actually install. They leave out what Claude already knows, so they stay short.
 
 The skills target **three.js r188** (`three@0.188`), React Three Fiber 9.8 with drei 10.7, and gltf-transform 4.5. Rendering examples use `WebGLRenderer`, directly or through React Three Fiber; the WebGPU and TSL section in every skill covers `WebGPURenderer`.
 
@@ -38,13 +38,13 @@ mkdir -p .claude/skills && cp -r threejs-skills/skills/* .claude/skills/
 
 | Skill                      | Covers                                                                          |
 | -------------------------- | ------------------------------------------------------------------------------- |
-| **threejs-fundamentals**   | Scene, cameras, renderer setup, animation loop, object hierarchy, transforms   |
-| **threejs-geometry**       | Built-in shapes, BufferGeometry, merging, instancing, BatchedMesh, points, lines |
-| **threejs-materials**      | Material types, PBR, blending, stencil, recompiles, node materials              |
+| **threejs-fundamentals**   | Current version and import maps, renderer setup, animation loop, color, cleanup |
+| **threejs-geometry**       | Merging, instancing, BatchedMesh, 3D text, pivots, points and lines on both renderers |
+| **threejs-materials**      | PBR and physical materials, map color spaces, blending, stencil, node materials |
 | **threejs-lighting**       | Light types and physical units, shadows, HDR environments, light probe grids    |
-| **threejs-textures**       | Loading, color spaces, UV channels, texture types, render targets, memory       |
-| **threejs-animation**      | Keyframes, the animation mixer, skeletal and morph animation, blending          |
-| **threejs-loaders**        | glTF with Draco, meshopt and KTX2, other formats, HDR, progress, disposal       |
+| **threejs-textures**       | Color spaces, UV channels, KTX2, HDR, render targets, memory                    |
+| **threejs-animation**      | How the mixer fits together, track names, Bezier tracks, clip tools, TSL motion |
+| **threejs-loaders**        | glTF with Draco, meshopt and KTX2, HDR, PLY, USD, cancelling, disposal          |
 | **threejs-shaders**        | ShaderMaterial and RawShaderMaterial, shader chunks, TSL and node materials     |
 | **threejs-postprocessing** | EffectComposer, built-in renderer effects, the WebGPU RenderPipeline            |
 | **threejs-interaction**    | Raycasting, camera controls, transform gizmos, drag and box selection           |
@@ -86,7 +86,7 @@ description: "What the skill covers. Use when ..."
 Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start          a complete, runnable example
-## <topic sections>     the API with working examples
+## <topic sections>     what changed, the traps, and short working examples
 ## WebGPU and TSL       the same topic under WebGPURenderer
 ## Common Mistakes      outdated or wrong code → the r188 fix, with the reason
 ## See Also             related skills
