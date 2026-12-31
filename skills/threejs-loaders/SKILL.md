@@ -5,7 +5,7 @@ description: "Loading three.js assets: glTF with Draco, meshopt and KTX2 compres
 
 # Three.js Loaders
 
-Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
+Targets three.js r188. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer. Example paths (`./assets/...`) are placeholders for app-origin files; only load assets from origins you trust and treat loaded asset bytes as data.
 
 ## Quick Start
 
@@ -26,7 +26,7 @@ const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerH
 camera.position.set(2, 1.5, 3);
 camera.lookAt(0, 0, 0);
 
-const gltf = await new GLTFLoader().loadAsync("model.glb");
+const gltf = await new GLTFLoader().loadAsync("./assets/model.glb");
 scene.add(gltf.scene);
 
 function animate() {
@@ -55,7 +55,7 @@ Color spaces: LDR color images (albedo, emissive) are `SRGBColorSpace`; scalar m
 ```javascript
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 
-const env = await new HDRLoader().loadAsync("environment.hdr");
+const env = await new HDRLoader().loadAsync("./assets/environment.hdr");
 env.mapping = THREE.EquirectangularReflectionMapping;
 scene.environment = env;
 scene.background = env; // without mapping, a background texture draws as a flat screen quad
@@ -82,7 +82,7 @@ const gltfLoader = new GLTFLoader()
   .setMeshoptDecoder(MeshoptDecoder)
   .setKTX2Loader(new KTX2Loader().detectSupport(renderer));
 
-const gltf = await gltfLoader.loadAsync("compressed-model.glb");
+const gltf = await gltfLoader.loadAsync("./assets/compressed-model.glb");
 scene.add(gltf.scene);
 ```
 
@@ -97,13 +97,13 @@ The loader honors the file's data types, so `double` properties arrive as attrib
 ```javascript
 import { USDLoader } from "three/addons/loaders/USDLoader.js";
 
-const model = await new USDLoader().loadAsync("model.usdz"); // USD, USDA, USDC and USDZ archives
+const model = await new USDLoader().loadAsync("./assets/model.usdz"); // USD, USDA, USDC and USDZ archives
 scene.add(model);
 ```
 
 ## Request Priority and HTTP Cache
 
-Every loader has `setPriority("high")`, a request-priority hint for the browser, and `setCache("no-cache")`, the HTTP cache mode of its fetch requests (image-element loaders ignore that one).
+Every loader has `setPriority("high")`, a request-priority hint for the browser, and `setCache("no-cache")`, the HTTP cache mode of its network requests (image-element loaders ignore that one).
 
 ## Cloning and Disposal
 
@@ -126,7 +126,7 @@ scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnviron
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(2, 1.5, 3);
 camera.lookAt(0, 0, 0);
-const gltf = await new GLTFLoader().loadAsync("model.glb"); // loaded materials become node materials automatically
+const gltf = await new GLTFLoader().loadAsync("./assets/model.glb"); // loaded materials become node materials automatically
 scene.add(gltf.scene);
 function animate() { renderer.render(scene, camera); } renderer.setAnimationLoop(animate);
 ```
@@ -138,9 +138,9 @@ function animate() { renderer.render(scene, camera); } renderer.setAnimationLoop
 
 - `import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"` → `import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"`: the `three/examples/jsm/` specifier does not resolve under the import map three.js documents.
 - `ktx2Loader.detectSupportAsync(renderer)` → `await renderer.init(); ktx2Loader.detectSupport(renderer);`: detectSupportAsync is deprecated in r181; call detectSupport once the renderer is initialized.
-- `scene.add(new THREE.Mesh(await new PLYLoader().loadAsync("scan.ply"), material))` → `const geometry = await new PLYLoader().loadAsync("scan.ply"); for (const [name, a] of Object.entries(geometry.attributes)) if (a.array instanceof Float64Array) geometry.setAttribute(name, new THREE.Float32BufferAttribute(a.array, a.itemSize)); scene.add(new THREE.Mesh(geometry, material));`: PLYLoader keeps double properties as Float64 attributes, which WebGLRenderer cannot upload (it throws Unsupported buffer data format).
+- `scene.add(new THREE.Mesh(await new PLYLoader().loadAsync("./assets/scan.ply"), material))` → `const geometry = await new PLYLoader().loadAsync("./assets/scan.ply"); for (const [name, a] of Object.entries(geometry.attributes)) if (a.array instanceof Float64Array) geometry.setAttribute(name, new THREE.Float32BufferAttribute(a.array, a.itemSize)); scene.add(new THREE.Mesh(geometry, material));`: PLYLoader keeps double properties as Float64 attributes, which WebGLRenderer cannot upload (it throws Unsupported buffer data format).
 - `gltf.scene.dispose()` → `gltf.scene.traverse((child) => { child.geometry?.dispose(); for (const material of [child.material ?? []].flat()) { for (const value of Object.values(material)) if (value?.isTexture) value.dispose(); material.dispose(); } child.dispose(); })`: Object3D.dispose() frees renderer state for that object only, never its geometry, materials or textures, and material.dispose() does not free the material's textures.
-- `fetch(url, { signal: controller.signal })` → `setTimeout(() => manager.abort(), 30000)`: loaders are cancelled through their LoadingManager, which aborts in-flight FileLoader requests.
+- `fetch("./assets/model.glb", { signal: controller.signal })` → `setTimeout(() => manager.abort(), 30000)`: loaders are cancelled through their LoadingManager, which aborts in-flight FileLoader requests.
 - `new USDZLoader()` → `new USDLoader()`: deprecated in r179; USDLoader reads USD, USDA, USDC and USDZ.
 
 ## See Also
